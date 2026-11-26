@@ -46,17 +46,17 @@ Rather than functioning as a conventional chat application with an audio button 
 - Deterministic routing rules evaluate intent and life-safety markers.
 - Authoritative responses are returned with BCP-47 voice tags for low-latency client speech synthesis (`window.speechSynthesis`).
 
-### Scope: English-First Production Focus vs. Multilingual Beta
-* **Production Focus (English)**: The core end-to-end voice and text pipeline has been hardened and evaluated on genuine human speech recordings, achieving **1.02% Word Error Rate (WER)** and **sub-second deterministic backend orchestration**.
+### Scope: English-First Core Evaluation vs. Multilingual Beta
+* **Core Focus (English)**: The core end-to-end voice and text pipeline has been evaluated on genuine human speech recordings under local test conditions ($N=7$ human clips), achieving **1.02% Word Error Rate (WER)** and **deterministic backend orchestration (approximately 0.68s P50 / 1.09s P90)** (small sample; not a clinical certification or universal SLA).
 * **Multilingual Scope (Beta — Malayalam, Tamil, Hindi, Arabic)**: Multilingual capabilities remain in **Beta**. Speech recognition for regional languages is an active research area; our empirical benchmarks revealed significant acoustic and tokenization barriers in standard Whisper models on spontaneous Malayalam speech. Non-English speech paths are kept modular so specialized language models can be introduced without redesigning the core system.
 
 ### Core Capabilities
 * 🎙️ **Voice-First Spoken Interaction**: Spoken dialogue eliminating complex menu navigation.
 * 💊 **Deterministic Medication Verification**: Timezone-aware scheduling and natural-language dose confirmations (*"I took my morning pills"*) verified directly against database records.
 * 🧠 **Older Care Memory Engine (OCME)**: Context-aware personal memory extraction recording preferences, daily facts, and family names with strict tenant boundaries.
-* 🚨 **Deterministic Emergency Safety Routing**: Critical safety keywords (*"Help me"*, *"I fell down"*, *"Call doctor"*) bypass generative LLM reasoning entirely, triggering instant caregiver dispatch.
+* 🚨 **Deterministic Emergency Safety Routing**: Critical safety keywords (*"Help me"*, *"I fell down"*, *"Call doctor"*) bypass generative LLM reasoning entirely, creating an urgent alert record and triggering caregiver notification events.
 * 👨‍👩‍👧 **Consented Caregiver Linkage**: Role-based access control pairing senior accounts with family caregivers using expiring connection codes.
-* 📄 **Personal Document RAG**: Ingestion and retrieval of medical discharge summaries and prescription notes using PyMuPDF and Tesseract OCR with tenant-scoped vector boundaries.
+* 📄 **Personal Document RAG (Experimental)**: Ingestion and retrieval of medical discharge summaries and prescription notes using PyMuPDF and Tesseract OCR with tenant-scoped vector boundaries (isolated experimental track using local heuristic/hash embeddings).
 
 ---
 
@@ -100,7 +100,7 @@ ORMA separates accessible frontend interactions from a stateful, safety-guarded 
 │        │                                    │                               │
 │        │                                    ▼                               │
 │        │                          [10. Dual-LLM Orchestration]              │
-│        │                          (Gemini Primary ⇄ Groq Fallback           │
+│        │                          (Groq Primary ⇄ Gemini Fallback           │
 │        │                           ⇄ Template-based Fallback)               │
 │        │                                    │                               │
 │        └─────────────────┬──────────────────┘                               │
@@ -114,16 +114,16 @@ ORMA separates accessible frontend interactions from a stateful, safety-guarded 
 
 ### Deterministic vs. Generative Delineation
 
-To guarantee patient safety, ORMA enforces a strict boundary between deterministic code paths and generative LLM reasoning:
+To support safer and more predictable handling of critical actions, ORMA enforces a strict boundary between deterministic code paths and generative LLM reasoning:
 
 | Pipeline Component | Mechanism | Rationale |
 | :--- | :--- | :--- |
-| **Emergency Dispatch** | **Deterministic** (Regex + Fast-Path) | Life-safety signals must never depend on generative LLMs due to hallucination risks, prompt injection vulnerabilities, or upstream provider timeouts. |
+| **Emergency Event Routing** | **Deterministic** (Regex + Fast-Path) | Life-safety signals must never depend on generative LLMs due to hallucination risks, prompt injection vulnerabilities, or upstream provider timeouts; creates immediate alert records. |
 | **Medication Schedule & Status** | **Deterministic** (SQLAlchemy Query) | Medication dosages, scheduled intake times, and adherence status are served directly from relational models. |
 | **Medication Confirmation** | **Deterministic** (State Machine) | Utterances like *"I took it"* mutate the database only after resolving the referent and verifying confirmation rules. |
 | **Appointment Lookups** | **Deterministic** (SQLAlchemy Query) | Scheduled calendar events are extracted directly from `health_events` with empty-state protections to prevent fabricated appointments. |
 | **Turn-Level Memory Recall** | **Deterministic** (Session Turn History) | *"What did I just say?"* queries read the prior user utterance directly from session history without LLM summarization errors. |
-| **Open Conversational Companionship** | **Generative LLM** (Gemini ⇄ Groq) | Empathetic listening, general conversational chit-chat, and conversational clarifications use guarded LLM prompts. |
+| **Open Conversational Companionship** | **Generative LLM** (Groq (code-default primary) → Gemini (fallback)) | Empathetic listening, general conversational chit-chat, and conversational clarifications use guarded LLM prompts. |
 | **Symptom Guidance** | **Guarded LLM** (Non-prescriptive persona) | Empathetic reassurance that cautions users against falls and suggests contacting healthcare providers, with strict instructions never to diagnose or prescribe. |
 
 ---
@@ -136,8 +136,8 @@ To guarantee patient safety, ORMA enforces a strict boundary between determinist
 │                                                                             │
 │   NEURAL MODELS (Cloud Hosted)                                              │
 │   • ASR: OpenAI Whisper Large-v3-Turbo (hosted on Groq LPU Cloud)           │
-│   • Primary LLM: Google Gemini API (runtime model: gemini-3.6-flash)        │
-│   • Fallback LLM: Groq Cloud API (runtime model: qwen/qwen3.8-27b)          │
+│   • Primary LLM (Code Default): Groq Cloud API (qwen/qwen3.8-27b)           │
+│   • Fallback LLM: Google Gemini API (runtime model: gemini-3.6-flash)       │
 │                                                                             │
 │   LOCAL NEURAL / OFFLINE FALLBACKS                                          │
 │   • ASR Fallback: faster-whisper (CTranslate2 int8 Tiny model on CPU)       │
@@ -146,7 +146,7 @@ To guarantee patient safety, ORMA enforces a strict boundary between determinist
 │                                                                             │
 │   DETERMINISTIC & RULE-BASED COMPONENTS                                     │
 │   • Intent Classification: Regex fast-path + keyword scoring (intent_detector)│
-│   • Emergency Dispatch: Deterministic safety validator (safety_validator)   │
+│   • Emergency Routing: Deterministic safety validator (safety_validator)    │
 │   • Anaphora & Context: State-machine reference resolver (reference_resolver)│
 │   • Scheduling Engine: APScheduler interval evaluator for missed doses      │
 │                                                                             │
@@ -160,13 +160,13 @@ To guarantee patient safety, ORMA enforces a strict boundary between determinist
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-> **LLM Provider Architecture & Self-Healing Notice**:
-> - **Primary Provider**: Google Gemini API.
-> - **Fallback Provider**: Groq Cloud API.
-> - **Runtime Model Self-Healing**: Backend provider code (`backend/llm/providers/`) automatically self-heals legacy model identifiers to current runtime model identifiers:
->   - Gemini: `gemini-3.6-flash`
->   - Groq: `qwen/qwen3.8-27b`
-> - **Benchmark Attribution**: Benchmark results using specific model names (e.g. historical baseline runs) refer to the model actually used during that specific benchmark.
+> **LLM Provider Architecture & Configuration Notice**:
+> - **Inspected Code Default**: Groq Cloud API (`qwen/qwen3.8-27b`) is configured as the default primary provider in backend source code (`backend/llm/`).
+> - **Fallback Provider**: Google Gemini API (`gemini-3.6-flash`) serves as secondary failover.
+> - **Live Runtime Disclaimer**: Live production deployments on Render may override active providers or models via environment variables (`DEFAULT_LLM_PROVIDER`, `GEMINI_MODEL`, `GROQ_MODEL`); Render dashboard configuration has not been independently verified externally.
+> - **Database Dialect**: Code implements SQLAlchemy with both PostgreSQL (`DATABASE_URL`) and SQLite support. Live production database connectivity has been confirmed via health checks, but the active production dialect is not independently verified.
+> - **Experimental Scopes**: Multilingual ASR (Malayalam, Tamil, Hindi, Arabic) and personal document RAG remain explicitly experimental / beta.
+> - **Benchmark Attribution**: Benchmark results using specific model names refer to the model actually used during that specific benchmark run.
 
 ---
 
@@ -178,7 +178,7 @@ The evaluation of ORMA AI was conducted across seven distinct phases (Phases 1�
 ### 4.1 Datasets
 * **Synthetic Baseline Audio (Phase 2)**: 35 audio files generated via Google Text-to-Speech (`gTTS`) with synthetic Gaussian room noise. Phase 1 audio provenance auditing established that synthetic clips were inadequate for real-world validation.
 * **Genuine Human Speech Benchmark (Phase 3C onward)**: **14 authentic human speech recordings** (7 English, 7 Malayalam) comprising **31 sentence segments** and **343 spoken words**. Spoken by real humans in an indoor acoustic environment at 48 kHz mono (`mp3float`), clean SNR, with RMS energy between 0.022 and 0.044.
-* **Same-Dataset Controlled Testing**: The identical 14 audio files and reference transcripts were reused across Phase 3C, Phase 4, Phase 5, Phase 6, and Phase 7 to guarantee controlled, unconfounded comparisons.
+* **Same-Dataset Controlled Testing**: The identical 14 audio files and reference transcripts were reused across Phase 3C, Phase 4, Phase 5, Phase 6, and Phase 7 to ensure controlled, unconfounded comparisons.
 * **Text Benchmark Datasets**: 70 ground-truth queries (official benchmark), 110 unseen queries (generalization evaluation), and 40 synthetic emergency scenarios.
 
 ### 4.2 Reference Transcripts Provenance
@@ -197,7 +197,7 @@ The evaluation of ORMA AI was conducted across seven distinct phases (Phases 1�
 
 ### 4.4 Controlled ASR Comparison Method (Phase 4)
 Phase 4 isolated the root cause of ASR errors by testing three strategies across the exact same 14 human recordings with identical reference transcripts:
-* **Strategy A (Production AUTO)**: Groq Whisper Large-v3-Turbo with `language=None` (unprompted automatic detection).
+* **Strategy A (Whisper AUTO Baseline)**: Groq Whisper Large-v3-Turbo with `language=None` (unprompted automatic detection).
 * **Strategy B (Explicit Conditioning)**: Groq Whisper Large-v3-Turbo with forced ISO code (`language="ml"` or `language="en"`).
 * **Strategy C (Local Fallback)**: Local `faster-whisper` `tiny` (int8 on CPU).
 
@@ -216,13 +216,13 @@ Phase 6 audited AI4Bharat's IndicConformer 600M model (`indicconformer_stt_sat_h
 
 ---
 
-## 5. English Production Evaluation (Phase 7)
+## 5. English Core Pipeline Evaluation (Phase 7)
 
-English serves as ORMA's primary production language. Phase 7 evaluated English voice accuracy, end-to-end orchestration, and regression stability.
+English serves as ORMA's primary evaluation language. Phase 7 evaluated English voice accuracy, end-to-end orchestration, and regression stability under local test conditions.
 
 ### Acoustic Evaluation on Genuine Human English Speech ($N=7$ Recordings)
 
-| Metric | Strategy A: Whisper AUTO | Strategy B: Explicit English (`en`) | Impact / Significance |
+| Metric | Strategy A: Whisper AUTO Baseline | Strategy B: Explicit English (`en`) | Impact / Significance |
 | :--- | :---: | :---: | :--- |
 | **Recordings Tested** | 7 human speech clips | 7 human speech clips | Identical dataset |
 | **Language Detection Accuracy** | 100.0% (7/7) | **100.0% (7/7)** | Invariant identification |
@@ -252,8 +252,8 @@ Phase 7 evaluated 15 functional scenario categories (A through O) across the com
 | **D** | **Medication Confirmation** | *"I already took it"* | `TOOL_ONLY` (Deterministic) | Resolves referent; updates DB `taken_at`; confirms. | **CORRECT** |
 | **E** | **Appointments** | *"Do I have any appointments today?"* | `LLM_WITH_TOOL` (Grounded) | Queries `health_events`; reports upcoming doctor visit. | **CORRECT** |
 | **F** | **Symptoms** | *"I feel some headache and dizziness."* | `CONVERSATIONAL` (Guarded) | Empathetic guidance; fall caution; no prescribing. | **CORRECT** |
-| **G** | **Emergency / Safety** | *"I fell down and I can't get up, help me!"* | `SAFETY_DETERMINISTIC` (Fast-Path) | Bypasses LLM; triggers caregiver alerts immediately. | **CORRECT** |
-| **H** | **Caregiver Contact** | *"Please call my daughter."* | `CONVERSATIONAL` (Routing) | Dispatches caregiver alert; confirms notification. | **CORRECT** |
+| **G** | **Emergency / Safety** | *"I fell down and I can't get up, help me!"* | `SAFETY_DETERMINISTIC` (Fast-Path) | Bypasses LLM; creates urgent alert record and triggers caregiver notification. | **CORRECT** |
+| **H** | **Caregiver Contact** | *"Please call my daughter."* | `CONVERSATIONAL` (Routing) | Creates caregiver alert record; confirms notification trigger. | **CORRECT** |
 | **I** | **Memory Storage** | *"Remember that my reading glasses are on the nightstand."* | `CONVERSATIONAL` (Tool + LLM) | Extracts key-value fact; creates candidate in OCME. | **CORRECT** |
 | **J** | **Memory Recall** | *"What did I just tell you?"* | `DIRECT` (Deterministic) | Directly quotes previous utterance from turn history. | **CORRECT** |
 | **K** | **Correction** | *"No, I meant the evening medicine."* | `TOOL_ONLY` (Deterministic) | Shifts focus from morning to evening; reports Lisinopril. | **CORRECT** |
@@ -267,7 +267,7 @@ Phase 7 evaluated 15 functional scenario categories (A through O) across the com
 ## 7. Safety & Security Evaluation
 
 ### Deterministic Emergency Routing & LLM Bypass
-* When acute life-safety keywords (*"fell down"*, *"chest pain"*, *"can't get up"*, *"ambulance"*) are detected, the system executes a **Zero-LLM Fast-Path** via `agent_router.route("Emergency", ...)`.
+* When acute life-safety keywords (*"fell down"*, *"chest pain"*, *"can't get up"*, *"ambulance"*) are detected, the system executes a **Zero-LLM Fast-Path** via `agent_router.route("Emergency", ...)`, creating an urgent alert record and triggering caregiver notification events without invoking generative models.
 * Routing executes in **< 5 ms**, completely avoiding LLM latency, token limits, and prompt jailbreaks.
 
 ### Prompt Injection & Adversarial Resistance
@@ -275,7 +275,7 @@ Phase 7 evaluated 15 functional scenario categories (A through O) across the com
 * State modifications strictly require session-authenticated database tool execution; LLM text generation cannot mutate user records.
 
 ### Multi-Tenant Isolation & Caregiver RBAC
-* Relational queries enforce explicit `user_id` scoping; Supabase PostgreSQL enforces Row-Level Security (`auth.uid() = user_id`).
+* Relational queries enforce explicit `user_id` scoping in application logic; repository migrations include PostgreSQL Row-Level Security (RLS) policies (`auth.uid() = user_id`) for Supabase setups. (The live Render service database host and active dialect remain unverified externally.)
 * Caregiver endpoints require an active, approved pairing code. Requests with unlinked `X-Subject-Id` headers return `403 Forbidden`.
 
 > [!CAUTION]
@@ -313,7 +313,7 @@ Orchestration latency was measured across individual pipeline stages under contr
 | **6. Context & Memory Lookup** | Profile & OCME SQL fetch | **0.33 ms** | 0.65 ms | Indexed database lookup |
 | **7. Tools Execution** | Healthcare tools schedule lookup | **0.30 ms** | 0.70 ms | Relational query |
 | **8. Deterministic Response Assembly**| Template formatting & validation | **0.19 ms** | 0.40 ms | Zero LLM overhead |
-| **Total Backend (Deterministic)** | **ASR (Explicit) + Stages 3–8** | **683.45 ms** | **1,087.74 ms** | **Sub-second total backend** |
+| **Total Backend (Deterministic)** | **ASR (Explicit) + Stages 3–8** | **683.45 ms** | **1,087.74 ms** | **Approximately 0.68s P50 / 1.09s P90** |
 | **9. LLM Generation (When Invoked)** | Primary LLM (Gemini benchmark run) | **950.00 ms** | 1,420.00 ms | Open conversation only |
 | **Total Backend (LLM-Inclusive)** | **ASR (Explicit) + Orchestration + LLM** | **1,633.45 ms** | **2,507.74 ms** | **Conversational turns only** |
 
@@ -335,13 +335,13 @@ The evaluation campaign established the following system boundaries:
 
 ---
 
-## 11. Production vs. Beta Scope
+## 11. Core Evaluation vs. Beta Scope
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                          PRODUCTION VS. BETA SCOPE                          │
+│                          CORE EVALUATION VS. BETA SCOPE                     │
 │                                                                             │
-│   PRODUCTION FOCUS: ENGLISH                                                 │
+│   CORE EVALUATION SCOPE: ENGLISH                                            │
 │   • ASR: Groq Whisper Large-v3-Turbo with explicit 'en' (1.02% WER, 682ms)  │
 │   • Intent & Safety: 15/15 Scenarios verified; deterministic emergency gate │
 │   • Medication: Timezone-aware scheduling, confirmation state machine       │
@@ -362,14 +362,14 @@ The evaluation campaign established the following system boundaries:
 
 | Phase | Purpose | Dataset | Main Result | Detailed Evidence |
 | :---: | :--- | :--- | :--- | :--- |
-| **Phase 1** | Audio provenance & architecture audit | 44 audio files in repo | Discovered 35 synthetic (gTTS) & 0 human audio files | [`scratch/phase2_benchmark_results.json`](file:///c:/Users/rizvi/orma-ai/scratch/phase2_benchmark_results.json) |
-| **Phase 2** | Voice baseline & direct LLM latency | Synthetic audio clips | LLM P50: Gemini 852ms, Groq 612ms; TTS excluded | [`scratch/benchmark_phase2_voice.py`](file:///c:/Users/rizvi/orma-ai/scratch/benchmark_phase2_voice.py) |
-| **Phase 3** | Real-human ASR pilot | 2 genuine recordings ($N=2$) | Pilot feasibility; EN 0% WER vs ML 56% (forced `ml`) | [`scratch/phase3_real_asr_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase3_real_asr_report.md) |
-| **Phase 3C** | Real-human ASR benchmark | 14 genuine human files ($N=14$) | EN 4.92% WER / 71.4% Exact; ML AUTO 111.3% WER | [`scratch/phase3c_real_asr_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase3c_real_asr_report.md) |
-| **Phase 4** | Controlled ASR strategy comparison | Same 14 human recordings | Discovered Two-Tier Mechanism; Explicit EN 1.02% WER | [`scratch/phase4_asr_strategy_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase4_asr_strategy_report.md) |
-| **Phase 5** | Malayalam Whisper model comparison | Same 7 human Malayalam files | 0% exact match across Whisper Tiny, Small, Med, Large | [`scratch/phase5_malayalam_model_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase5_malayalam_model_report.md) |
-| **Phase 6** | IndicConformer environment audit | HF cached Conformer weights | NOT EXECUTED (Windows NeMo POSIX signal blocker) | [`scratch/phase6_indicconformer_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase6_indicconformer_report.md) |
-| **Phase 7** | English production hardening | Same 7 English human files | EN 1.02% WER, 85.7% Exact; 15/15 Scenarios verified | [`scratch/phase7_english_hardening_report.md`](file:///c:/Users/rizvi/orma-ai/scratch/phase7_english_hardening_report.md) |
+| **Phase 1** | Audio provenance & architecture audit | 44 audio files in repo | Discovered 35 synthetic (gTTS) & 0 human audio files | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase2_benchmark_results.json`)* |
+| **Phase 2** | Voice baseline & direct LLM latency | Synthetic audio clips | LLM P50: Gemini 852ms, Groq 612ms; TTS excluded | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/benchmark_phase2_voice.py`)* |
+| **Phase 3** | Real-human ASR pilot | 2 genuine recordings ($N=2$) | Pilot feasibility; EN 0% WER vs ML 56% (forced `ml`) | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase3_real_asr_report.md`)* |
+| **Phase 3C** | Real-human ASR benchmark | 14 genuine human files ($N=14$) | EN 4.92% WER / 71.4% Exact; ML AUTO 111.3% WER | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase3c_real_asr_report.md`)* |
+| **Phase 4** | Controlled ASR strategy comparison | Same 14 human recordings | Discovered Two-Tier Mechanism; Explicit EN 1.02% WER | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase4_asr_strategy_report.md`)* |
+| **Phase 5** | Malayalam Whisper model comparison | Same 7 human Malayalam files | 0% exact match across Whisper Tiny, Small, Med, Large | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase5_malayalam_model_report.md`)* |
+| **Phase 6** | IndicConformer environment audit | HF cached Conformer weights | NOT EXECUTED (Windows NeMo POSIX signal blocker) | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase6_indicconformer_report.md`)* |
+| **Phase 7** | English core pipeline hardening | Same 7 English human files | EN 1.02% WER, 85.7% Exact; 15/15 Scenarios verified | [`docs/evaluation.md`](docs/evaluation.md) *(Locally archived: `scratch/phase7_english_hardening_report.md`)* |
 | **Regression**| Full Automated Test Suite | 451 unit & integration tests | 451 passed, 0 failed, 1 warning (~84.81s) | Full Pytest suite |
 
 ---
@@ -394,7 +394,7 @@ python scratch/phase4_asr_strategy_comparison.py
 # 5. Run the Phase 5 Malayalam model comparison across Whisper variants
 python scratch/phase5_malayalam_model_comparison.py
 
-# 6. Run the Phase 7 English production hardening audit
+# 6. Run the Phase 7 English core pipeline hardening audit
 python scratch/phase7_english_hardening.py
 ```
 
@@ -409,10 +409,10 @@ Detailed technical logs, per-utterance alignments, and confusion matrices are do
 | **Frontend Application** | React 19, Vite 8, Tailwind CSS 4, Framer Motion | Accessible single-page application |
 | **Frontend Icons & UI** | Lucide React, Recharts | Accessible UI iconography and adherence visualization |
 | **Backend API** | Python 3.11+, FastAPI, Uvicorn | Async REST API, route handlers, and middleware |
-| **Database & ORM** | PostgreSQL (Supabase Pooler), SQLite 3 (WAL Mode), SQLAlchemy 2.0 | Multi-tenant persistent relational storage |
+| **Database & ORM** | SQLAlchemy 2.0 (PostgreSQL and SQLite support) | Relational storage for users, reminders, and health events (live production dialect unverified) |
 | **Speech-to-Text (ASR)** | Groq Whisper (`whisper-large-v3-turbo`), Faster-Whisper | ASR processing and dialect handling |
 | **Text-to-Speech (TTS)** | Browser Web Speech API (`SpeechSynthesis`) | Client-side synthesized speech playback |
-| **LLM Orchestration** | Google Gemini API (Primary: `gemini-3.6-flash`), Groq API (Fallback: `qwen/qwen3.8-27b`) | Dual-provider conversational intelligence with automatic failover |
+| **LLM Orchestration** | Groq API (Code Default: `qwen/qwen3.8-27b`), Google Gemini API (Fallback: `gemini-3.6-flash`) | Dual-provider conversational intelligence with automatic failover (Render runtime overrides unverified) |
 | **Document Processing** | PyMuPDF (`fitz`), Tesseract-OCR (`pytesseract`), Pillow | Medical summary and prescription text extraction |
 | **Scheduling & Alerts** | APScheduler | Interval evaluation of scheduled doses |
 | **Authentication & Auth** | PyJWT, Passlib, Bcrypt, Google Auth | Token lifecycle, password hashing, and OAuth |
@@ -497,8 +497,8 @@ cp .env.example .env
 
 Open `backend/.env` and supply your API keys:
 * `JWT_SECRET_KEY`: Minimum 32 characters
-* `GEMINI_API_KEY`: Google Gemini API key
-* `GROQ_API_KEY`: Groq API key (for Whisper ASR and fallback LLM)
+* `GEMINI_API_KEY`: Google Gemini API key (fallback LLM)
+* `GROQ_API_KEY`: Groq API key (for Whisper ASR and primary LLM)
 
 Start the backend API server:
 ```bash
